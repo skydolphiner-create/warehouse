@@ -1,0 +1,1611 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>出库作业系统（含登录/权限/异常闸门）</title>
+  <style>
+    :root{
+      --bg:#0b1020; --card:#121a33; --muted:#8ea0c6; --text:#e8eeff; --line:#263258;
+      --ok:#36d399; --warn:#fbbf24; --bad:#fb7185; --info:#60a5fa; --chip:#1b2650;
+      --shadow: 0 12px 30px rgba(0,0,0,.35);
+      --radius:16px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono","Courier New", monospace;
+      --sans: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; font-family:var(--sans);
+      background: radial-gradient(1000px 600px at 20% -10%, #2b3a88 0%, transparent 60%),
+                  radial-gradient(800px 500px at 110% 10%, #1c6ba8 0%, transparent 55%),
+                  linear-gradient(180deg, #060916 0%, #0b1020 100%);
+      color:var(--text);
+      min-height:100vh;
+    }
+    a{color:inherit; text-decoration:none}
+    .topbar{
+      position:sticky; top:0; z-index:50;
+      backdrop-filter: blur(10px);
+      background: rgba(6,9,22,.75);
+      border-bottom:1px solid rgba(38,50,88,.7);
+    }
+    .wrap{max-width:1180px; margin:0 auto; padding:16px}
+    .row{display:flex; gap:12px; align-items:center; flex-wrap:wrap}
+    .brand{display:flex; align-items:center; gap:10px; font-weight:900; letter-spacing:.5px;}
+    .brand .dot{
+      width:14px; height:14px; border-radius:99px; background:conic-gradient(from 180deg, #60a5fa, #36d399, #fbbf24, #fb7185, #60a5fa);
+      box-shadow:0 0 0 4px rgba(96,165,250,.12);
+    }
+    .nav{margin-left:auto; display:flex; gap:10px; flex-wrap:wrap}
+    .btn{
+      appearance:none; border:none; cursor:pointer;
+      padding:10px 12px; border-radius:12px;
+      background: rgba(27,38,80,.85);
+      color:var(--text);
+      border:1px solid rgba(38,50,88,.9);
+      box-shadow: 0 6px 16px rgba(0,0,0,.22);
+      display:inline-flex; align-items:center; gap:8px;
+      transition: transform .06s ease, background .2s ease;
+      font-weight:750;
+    }
+    .btn:hover{transform: translateY(-1px); background: rgba(37,55,115,.9);}
+    .btn:active{transform: translateY(0px);}
+    .btn.primary{background: rgba(96,165,250,.18); border-color: rgba(96,165,250,.65);}
+    .btn.ok{background: rgba(54,211,153,.14); border-color: rgba(54,211,153,.6);}
+    .btn.warn{background: rgba(251,191,36,.14); border-color: rgba(251,191,36,.65);}
+    .btn.bad{background: rgba(251,113,133,.14); border-color: rgba(251,113,133,.65);}
+    .btn.ghost{background: transparent;}
+    .chip{
+      display:inline-flex; align-items:center; gap:6px;
+      padding:6px 10px; border-radius:999px;
+      background: rgba(27,38,80,.85);
+      border:1px solid rgba(38,50,88,.85);
+      color:var(--muted);
+      font-size:12px; font-weight:750;
+    }
+    .grid{display:grid; gap:14px; grid-template-columns: 1.2fr .8fr;}
+    @media (max-width:980px){ .grid{grid-template-columns: 1fr;} }
+    .card{
+      background: linear-gradient(180deg, rgba(18,26,51,.92), rgba(18,26,51,.75));
+      border:1px solid rgba(38,50,88,.9);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow:hidden;
+    }
+    .card .hd{
+      padding:14px 16px; border-bottom:1px solid rgba(38,50,88,.75);
+      display:flex; align-items:center; justify-content:space-between; gap:12px;
+    }
+    .card .hd h2{margin:0; font-size:16px}
+    .card .bd{padding:14px 16px}
+    .muted{color:var(--muted)}
+    .kpi{display:grid; grid-template-columns: repeat(4, 1fr); gap:12px}
+    @media (max-width:980px){ .kpi{grid-template-columns: repeat(2, 1fr);} }
+    .kpi .box{
+      padding:12px; border-radius:14px;
+      background: rgba(27,38,80,.55);
+      border:1px solid rgba(38,50,88,.7);
+    }
+    .kpi .v{font-size:20px; font-weight:900; margin-top:6px}
+    .kpi .t{font-size:12px; color:var(--muted); font-weight:750}
+    table{width:100%; border-collapse:collapse; font-size:13px}
+    th, td{padding:10px 8px; border-bottom:1px solid rgba(38,50,88,.55); vertical-align:top}
+    th{color:#cfe0ff; font-size:12px; text-align:left}
+    tr:hover td{background: rgba(27,38,80,.25);}
+    .tag{
+      display:inline-flex; align-items:center; justify-content:center;
+      padding:4px 8px; border-radius:999px; font-size:12px; font-weight:900;
+      border:1px solid rgba(38,50,88,.75);
+      background: rgba(27,38,80,.65);
+    }
+    .tag.ok{border-color: rgba(54,211,153,.5); background: rgba(54,211,153,.12); color:#b8ffe7;}
+    .tag.warn{border-color: rgba(251,191,36,.55); background: rgba(251,191,36,.10); color:#fff1bf;}
+    .tag.bad{border-color: rgba(251,113,133,.55); background: rgba(251,113,133,.10); color:#ffd0d9;}
+    .tag.info{border-color: rgba(96,165,250,.55); background: rgba(96,165,250,.10); color:#cfe6ff;}
+    .stagebar{display:flex; gap:8px; flex-wrap:wrap}
+    .stage-pill{
+      padding:6px 10px; border-radius:999px; font-size:12px; font-weight:900;
+      border:1px solid rgba(38,50,88,.75);
+      background: rgba(27,38,80,.55);
+      color: var(--muted);
+      display:inline-flex; align-items:center; gap:6px;
+    }
+    .stage-pill.active{color:var(--text); border-color: rgba(96,165,250,.6); background: rgba(96,165,250,.12);}
+    .stage-pill.done{color:#b8ffe7; border-color: rgba(54,211,153,.55); background: rgba(54,211,153,.10);}
+    .split{display:grid; grid-template-columns: 1fr 1fr; gap:12px}
+    @media (max-width:980px){ .split{grid-template-columns: 1fr;} }
+    .field{display:flex; flex-direction:column; gap:6px; margin:10px 0}
+    label{font-size:12px; color:var(--muted); font-weight:800}
+    input, textarea, select{
+      width:100%;
+      padding:10px 12px; border-radius:12px;
+      border:1px solid rgba(38,50,88,.9);
+      background: rgba(6,9,22,.55);
+      color: var(--text);
+      outline:none;
+    }
+    textarea{min-height:90px; resize:vertical}
+    .mono{font-family:var(--mono)}
+    .big-mono{
+      font-family:var(--mono);
+      font-size:20px;
+      font-weight:950;
+      letter-spacing: 1.2px;
+      padding:12px 14px;
+      border-radius:14px;
+      background: rgba(96,165,250,.12);
+      border:1px solid rgba(96,165,250,.55);
+      display:flex; align-items:center; justify-content:space-between; gap:12px;
+    }
+    .toast{
+      position:fixed; right:16px; bottom:16px; z-index:99;
+      display:flex; flex-direction:column; gap:10px;
+    }
+    .toast .msg{
+      width:min(420px, calc(100vw - 32px));
+      padding:12px 14px; border-radius:14px;
+      background: rgba(18,26,51,.95);
+      border:1px solid rgba(38,50,88,.9);
+      box-shadow: var(--shadow);
+      font-size:13px;
+    }
+    .hint{
+      font-size:12px; color:var(--muted); line-height:1.5;
+      padding:10px 12px; border-radius:14px;
+      background: rgba(27,38,80,.35);
+      border:1px dashed rgba(38,50,88,.75);
+    }
+    .danger-line{border-left:4px solid rgba(251,113,133,.9); padding-left:10px;}
+    .ok-line{border-left:4px solid rgba(54,211,153,.9); padding-left:10px;}
+    .right{margin-left:auto}
+    .nowrap{white-space:nowrap}
+    .tiny{font-size:12px}
+    .pillbtn{
+      padding:6px 10px; border-radius:999px; font-size:12px; font-weight:900;
+      background: rgba(27,38,80,.85); border:1px solid rgba(38,50,88,.85); color:var(--text);
+      cursor:pointer;
+    }
+    .pillbtn:hover{background: rgba(37,55,115,.9);}
+    .banner{
+      padding:10px 12px; border-radius:14px;
+      border:1px solid rgba(38,50,88,.9);
+      background: rgba(251,113,133,.10);
+      color:#ffd0d9;
+      font-weight:850;
+      display:flex; align-items:center; justify-content:space-between; gap:12px;
+    }
+    .banner.ok{background: rgba(54,211,153,.10); color:#b8ffe7; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="wrap">
+      <div class="row">
+        <div class="brand">
+          <div class="dot"></div>
+          <div>出库作业系统 <span class="muted tiny">（登录/权限/异常闸门 / localStorage 原型）</span></div>
+        </div>
+        <div class="nav" id="nav"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap" id="app"></div>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+/**
+ * ✅ 本版本新增
+ * 1）登录：只有 ADMIN 能进入管理界面
+ * 2）员工输入“实际数量 != 需求数量” → 异常提示 → 必须点“确认异常”
+ * 3）只要订单存在“未清理异常（block=true）” → 禁止进入下一环节
+ * 4）管理员在管理界面“清理异常” → 选择：继续下一步 or 回到上一步
+ * 5）员工提交成功后：自动回到上一页（作业列表 / 今日清单）
+ * 6）演示数据：生成 10 条
+ * 7）管理员可新增普通作业人员账号/密码
+ */
+
+/** ========== 常量与存储 ========== */
+const STORE_KEY = "wms_demo_login_gate_v02";
+
+const STAGES = [
+  { key:"PICK",  name:"拣货",     icon:"🧺" },
+  { key:"PACK",  name:"复检打包", icon:"📦" },
+  { key:"LABEL", name:"贴单复核", icon:"🏷️" },
+  { key:"WAIT",  name:"等待运输", icon:"🚚" },
+];
+
+function nowISO(){ return new Date().toISOString(); }
+function pad2(n){ return String(n).padStart(2,"0"); }
+function todayKey(d=new Date()){
+  const x = new Date(d);
+  return `${x.getFullYear()}-${pad2(x.getMonth()+1)}-${pad2(x.getDate())}`;
+}
+function stageIndex(key){ return STAGES.findIndex(x=>x.key===key); }
+function stageName(key){ return (STAGES.find(x=>x.key===key)||{}).name || key; }
+function stageIcon(key){ return (STAGES.find(x=>x.key===key)||{}).icon || "•"; }
+
+function escapeHtml(s){
+  return String(s??"").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function uid(prefix="id"){ return prefix+"_"+Math.random().toString(16).slice(2)+Date.now().toString(16); }
+
+function defaultStore(){
+  // ✅ 你要的管理员账号密码（固定给你一个）
+  // 管理员：admin / Admin@1234
+  return {
+    meta:{version:"0.2"},
+    session:{ userId:null },
+    users:[
+      { id:"u_admin", username:"admin", password:"Admin@1234", name:"管理员", role:"ADMIN", createdAt: nowISO() },
+      { id:"u_w1", username:"a", password:"a123", name:"小A", role:"WORKER", createdAt: nowISO() },
+      { id:"u_w2", username:"b", password:"b123", name:"小B", role:"WORKER", createdAt: nowISO() },
+    ],
+    orders:[],
+    notifications:[]
+  };
+}
+function loadStore(){
+  try{
+    const raw = localStorage.getItem(STORE_KEY);
+    if(!raw){
+      const s = defaultStore();
+      localStorage.setItem(STORE_KEY, JSON.stringify(s));
+      return s;
+    }
+    const s = JSON.parse(raw);
+    // 兼容老数据
+    if(!s.users || !s.session) return defaultStore();
+    if(!s.notifications) s.notifications = [];
+    if(!s.orders) s.orders = [];
+    return s;
+  }catch(e){
+    const s = defaultStore();
+    localStorage.setItem(STORE_KEY, JSON.stringify(s));
+    return s;
+  }
+}
+function saveStore(s){ localStorage.setItem(STORE_KEY, JSON.stringify(s)); }
+
+function toast(msg, type="info"){
+  const box = document.getElementById("toast");
+  const div = document.createElement("div");
+  div.className = "msg";
+  const cls = type==="ok"?"ok":type==="warn"?"warn":type==="bad"?"bad":"info";
+  div.innerHTML = `<div class="row" style="gap:10px">
+    <span class="tag ${cls}">${type.toUpperCase()}</span>
+    <div>${escapeHtml(msg)}</div>
+  </div>`;
+  box.appendChild(div);
+  setTimeout(()=>div.remove(), 3200);
+}
+
+function currentUser(store){
+  const uid = store.session?.userId;
+  return store.users.find(u=>u.id===uid) || null;
+}
+
+function pushNotify(store, kind, orderId, title, detail){
+  store.notifications.unshift({
+    id: uid("ntf"),
+    at: nowISO(),
+    day: todayKey(),
+    kind, orderId, title, detail,
+    read:false
+  });
+}
+
+/** ========== 订单结构（新增异常闸门） ==========
+ * order = {
+ *  id, day, logisticsNo, orderNo, carrier, items,
+ *  status: ACTIVE|CANCEL|DELAY,
+ *  stage: PICK|PACK|LABEL|WAIT,
+ *  lock: boolean,
+ *  gate: { blocked:boolean, reason:string, at, byStage, byUserId, pendingAction:null },
+ *    - blocked=true：管理员未清理异常，禁止进入下一环节
+ *    - byStage：异常产生在哪个环节
+ *  stageData: {
+ *    PICK|PACK: { workerId,startAt,endAt, checks:[{sku,name,need,done,missing}], note, anomalyConfirmed:boolean }
+ *    LABEL: { workerId,startAt,endAt, verifyFull, cartonLast4, ok:boolean }
+ *  }
+ */
+function orderIsToday(o){ return o.day===todayKey(); }
+function getTodayOrders(store){ return store.orders.filter(orderIsToday); }
+
+function buildChecksFromItems(items){
+  return items.map(it=>({ sku:it.sku, name:it.name, need:it.qty, done:it.qty, missing:0 }));
+}
+function hasMismatch(checks){
+  return (checks||[]).some(c => Number(c.done) !== Number(c.need));
+}
+function computeMissing(checks){
+  for(const c of checks){
+    const need = Number(c.need)||0;
+    const done = Math.max(0, Number(c.done)||0);
+    c.done = done;
+    c.missing = Math.max(0, need-done);
+  }
+}
+function formatTime(iso){
+  if(!iso) return "-";
+  const d = new Date(iso);
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+function msToHMS(ms){
+  if(ms==null) return "-";
+  const s = Math.max(0, Math.floor(ms/1000));
+  const hh = Math.floor(s/3600);
+  const mm = Math.floor((s%3600)/60);
+  const ss = s%60;
+  return `${pad2(hh)}:${pad2(mm)}:${pad2(ss)}`;
+}
+function durationMs(startAt, endAt){
+  if(!startAt || !endAt) return null;
+  return new Date(endAt) - new Date(startAt);
+}
+function nextStageKey(stage){
+  const i = stageIndex(stage);
+  return STAGES[i+1]?.key || null;
+}
+
+/** ========== 路由与导航（按权限显示） ========== */
+function route(){
+  const store = loadStore();
+  const user = currentUser(store);
+
+  renderNav(store, user);
+
+  const hash = location.hash || "#/login";
+  const [path, query] = hash.slice(2).split("?");
+  const params = new URLSearchParams(query||"");
+
+  // 未登录：只能去 login
+  if(!user && path!=="login"){
+    location.hash = "#/login";
+    return;
+  }
+
+  // 权限保护：admin only
+  if(path==="admin" && user?.role!=="ADMIN"){
+    toast("只有管理账户才能进入管理界面", "bad");
+    location.hash = "#/today";
+    return;
+  }
+
+  if(path==="login") renderLogin(store);
+  else if(path==="today") renderToday(store, params);
+  else if(path==="work") renderWork(store, params);
+  else if(path==="admin") renderAdmin(store, params);
+  else renderToday(store, params);
+}
+
+window.addEventListener("hashchange", route);
+document.addEventListener("DOMContentLoaded", route);
+
+function renderNav(store, user){
+  const nav = document.getElementById("nav");
+  if(!user){
+    nav.innerHTML = `
+      <a class="btn ghost" href="#/login">🔐 登录</a>
+      <button class="btn warn" id="btnResetAll">🧹 重置系统</button>
+    `;
+    setTimeout(()=>{
+      const btn = document.getElementById("btnResetAll");
+      if(btn) btn.onclick = ()=>{
+        localStorage.removeItem(STORE_KEY);
+        toast("已重置（含账号/订单/通知）", "warn");
+        location.hash = "#/login";
+        route();
+      };
+    },0);
+    return;
+  }
+
+  const who = `<span class="chip">👤 ${escapeHtml(user.name)} <span class="muted">(${user.role})</span></span>`;
+  const adminBtn = user.role==="ADMIN" ? `<a class="btn ghost" href="#/admin">🧑‍💼 管理者</a>` : "";
+  nav.innerHTML = `
+    <a class="btn ghost" href="#/today">📦 今日清单</a>
+    <a class="btn ghost" href="#/work">🧑‍🔧 作业列表</a>
+    ${adminBtn}
+    ${who}
+    <button class="btn bad" id="btnLogout">🚪 退出</button>
+  `;
+  setTimeout(()=>{
+    document.getElementById("btnLogout").onclick = ()=>{
+      store.session.userId = null;
+      saveStore(store);
+      toast("已退出", "ok");
+      location.hash = "#/login";
+    };
+  },0);
+}
+
+/** ========== 页面：登录 ========== */
+function renderLogin(store){
+  const app = document.getElementById("app");
+  app.innerHTML = `
+    <div class="grid">
+      <div class="card">
+        <div class="hd"><h2>🔐 登录</h2><span class="muted tiny">只允许登录后使用系统</span></div>
+        <div class="bd">
+          <div class="hint">
+            <div><b>管理员账号：</b><span class="mono">admin</span> / <span class="mono">Admin@1234</span></div>
+            <div class="muted tiny">（这是你要求我固定提供的 1 组管理员账号密码）</div>
+          </div>
+
+          <div class="field">
+            <label>用户名</label>
+            <input id="inpUser" placeholder="例如：admin 或 a" autocomplete="username"/>
+          </div>
+          <div class="field">
+            <label>密码</label>
+            <input id="inpPass" type="password" placeholder="请输入密码" autocomplete="current-password"/>
+          </div>
+          <div class="row">
+            <button class="btn primary" id="btnLogin">登录</button>
+            <button class="btn warn" id="btnSeed10">🧪 生成 10 条演示订单</button>
+            <button class="btn bad" id="btnReset">🧹 重置系统</button>
+          </div>
+
+          <div class="hint" style="margin-top:12px">
+            <div>✨ 异常闸门规则（重点）：</div>
+            <div class="muted">
+              作业人员输入的“实际数量 != 需求数量” → 系统弹出异常提示。<br/>
+              若确认异常：必须点击“确认异常”，该订单会被 <b>阻塞</b>，禁止进入下一环节。<br/>
+              只有管理员在管理界面“清理异常”并选择：继续下一步 / 回到上一步，才能解锁流程。
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="hd"><h2>🧠 小贴士</h2></div>
+        <div class="bd">
+          <div class="hint">
+            <div>这是纯前端原型：</div>
+            <div class="muted">
+              数据保存于浏览器 localStorage。要上线请加后端、权限、并发锁、扫码枪输入与审计。<br/>
+              你之后要我把它升级成“多角色 + 扫码枪优先交互 + 后端 API”，我也能直接给你接口设计与数据库表结构。
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("btnLogin").onclick = ()=>{
+    const u = (document.getElementById("inpUser").value||"").trim();
+    const p = (document.getElementById("inpPass").value||"").trim();
+    const found = store.users.find(x=>x.username===u && x.password===p);
+    if(!found){ toast("用户名或密码错误", "bad"); return; }
+    store.session.userId = found.id;
+    saveStore(store);
+    toast("登录成功", "ok");
+    location.hash = "#/today";
+  };
+
+  document.getElementById("btnSeed10").onclick = ()=>{
+    seedDemo10(store);
+    saveStore(store);
+    toast("已生成 10 条演示订单（今日）", "ok");
+  };
+
+  document.getElementById("btnReset").onclick = ()=>{
+    localStorage.removeItem(STORE_KEY);
+    toast("已重置（含账号/订单/通知）", "warn");
+    location.hash = "#/login";
+    route();
+  };
+}
+
+/** ========== 页面：今日清单（所有登录用户可见） ========== */
+function renderToday(store){
+  const app = document.getElementById("app");
+  const orders = getTodayOrders(store).filter(o=>o.status!=="CANCEL");
+
+  const byStage = key => orders.filter(o=>o.stage===key);
+  const blocked = orders.filter(o=>o.gate?.blocked);
+
+  const kpi = [
+    { t:"今日总单", v: orders.length },
+    { t:"待拣货", v: byStage("PICK").length },
+    { t:"待打包", v: byStage("PACK").length },
+    { t:"待贴单", v: byStage("LABEL").length },
+  ];
+
+  const rows = orders
+    .slice()
+    .sort((a,b)=> stageIndex(a.stage)-stageIndex(b.stage))
+    .map(o=>{
+      const isBlocked = !!o.gate?.blocked;
+      const lock = o.lock ? `<span class="chip">🔒 锁定</span>` : "";
+      const blockChip = isBlocked ? `<span class="chip">⛔ 阻塞：等待管理员</span>` : "";
+      const tagCls = o.stage==="WAIT" ? "ok" : isBlocked ? "bad" : (o.stage==="LABEL" ? "warn" : "info");
+      return `
+        <tr>
+          <td class="mono">${escapeHtml(o.logisticsNo)}</td>
+          <td class="mono">${escapeHtml(o.orderNo)}</td>
+          <td>${escapeHtml(o.carrier||"-")}</td>
+          <td>
+            <span class="tag ${tagCls}">${stageIcon(o.stage)} ${stageName(o.stage)}</span>
+            ${blockChip}
+            ${o.status==="DELAY"?`<span class="chip">⏳ 延迟</span>`:""}
+            ${lock}
+          </td>
+          <td class="nowrap">
+            <a class="btn primary" href="#/work?order=${encodeURIComponent(o.id)}">去作业</a>
+          </td>
+        </tr>
+      `;
+    }).join("");
+
+  app.innerHTML = `
+    <div class="grid">
+      <div class="card">
+        <div class="hd">
+          <h2>📦 今日清单（${todayKey()}）</h2>
+          <span class="muted tiny">阻塞单需要管理员清理异常后才能推进</span>
+        </div>
+        <div class="bd">
+          <div class="kpi">
+            ${kpi.map(x=>`
+              <div class="box">
+                <div class="t">${escapeHtml(x.t)}</div>
+                <div class="v">${escapeHtml(x.v)}</div>
+              </div>
+            `).join("")}
+          </div>
+
+          ${blocked.length?`
+            <div class="banner" style="margin-top:12px">
+              <div>⛔ 当前有 ${blocked.length} 单被异常阻塞，无法进入下一环节。</div>
+              <a class="btn ghost" href="#/admin">去管理者处理</a>
+            </div>
+          `:""}
+
+          <div style="margin-top:12px; overflow:auto">
+            <table>
+              <thead><tr><th>物流号</th><th>单号</th><th>物流公司</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody>
+                ${rows || `<tr><td colspan="5" class="muted">暂无订单。请管理员生成演示数据或导入清单。</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="hd"><h2>🧭 快速说明</h2></div>
+        <div class="bd">
+          <div class="hint">
+            <div><b>数量不匹配怎么办？</b></div>
+            <div class="muted">
+              系统会提示异常 → 你必须选择：<br/>
+              - 改回正确数量（无异常）<br/>
+              - 或点击“确认异常”（阻塞订单，管理员处理后再推进）
+            </div>
+          </div>
+          <div class="hint" style="margin-top:12px">
+            <div><b>自动返回：</b></div>
+            <div class="muted">作业人员提交并推进成功后，会自动回到上一页（作业列表）。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/** ========== 页面：作业列表 / 作业打卡 ========== */
+let timerHandle = null;
+
+function renderWork(store, params){
+  const app = document.getElementById("app");
+  const user = currentUser(store);
+  const orderId = params.get("order");
+  const order = store.orders.find(o=>o.id===orderId) || null;
+
+  // 未指定订单：显示按环节列表（只显示当前可做/以及被阻塞提示）
+  if(!order){
+    const orders = getTodayOrders(store).filter(o=>o.status!=="CANCEL");
+    const groups = ["PICK","PACK","LABEL"].map(key=>{
+      const list = orders.filter(o=>o.stage===key);
+      return `
+        <div class="card">
+          <div class="hd">
+            <h2>${stageIcon(key)} ${stageName(key)}（${list.length}）</h2>
+            <span class="muted tiny">点击开始作业</span>
+          </div>
+          <div class="bd" style="overflow:auto">
+            <table>
+              <thead><tr><th>物流号</th><th>单号</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody>
+                ${list.map(o=>{
+                  const blocked = !!o.gate?.blocked;
+                  return `
+                    <tr>
+                      <td class="mono">${escapeHtml(o.logisticsNo)}</td>
+                      <td class="mono">${escapeHtml(o.orderNo)}</td>
+                      <td>
+                        ${blocked?`<span class="tag bad">⛔ 阻塞</span> <span class="muted tiny">${escapeHtml(o.gate?.reason||"")}</span>`:`<span class="tag info">✅ 可作业</span>`}
+                      </td>
+                      <td class="nowrap">
+                        <a class="btn ${blocked?"ghost":"primary"}" href="#/work?order=${encodeURIComponent(o.id)}">${blocked?"查看":"开始"}</a>
+                      </td>
+                    </tr>
+                  `;
+                }).join("") || `<tr><td colspan="4" class="muted">暂无</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    app.innerHTML = `
+      <div class="grid">
+        <div>${groups}</div>
+        <div class="card">
+          <div class="hd"><h2>🧑‍🔧 你的身份</h2></div>
+          <div class="bd">
+            <div class="hint">
+              <div>当前登录：<b>${escapeHtml(user?.name||"-")}</b></div>
+              <div class="muted">建议：同一环节默认使用当前登录人员（也可由管理员强制分配，后续可扩展）。</div>
+            </div>
+            <div class="hint" style="margin-top:12px">
+              <div>⛔ 阻塞单规则：</div>
+              <div class="muted">如果上一步确认了异常，订单会被阻塞。你可以查看但不能推进到下一环节。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  // 锁定/阻塞状态判断
+  order.gate = order.gate || { blocked:false, reason:"", at:null, byStage:null, byUserId:null, pendingAction:null };
+  const blocked = !!order.gate.blocked;
+
+  if(order.lock && order.stage==="WAIT"){
+    app.innerHTML = `
+      <div class="card">
+        <div class="hd"><h2>🔒 已锁定：${escapeHtml(order.orderNo)}</h2><a class="btn ghost" href="#/work">↩️ 返回作业列表</a></div>
+        <div class="bd">
+          <div class="hint danger-line">此单已进入“等待运输”，作业人员无法修改。需要管理员处理。</div>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const stage = order.stage;
+  order.stageData = order.stageData || {};
+  order.history = order.history || [];
+
+  // 初始化本环节数据（PICK/PACK/LABEL）
+  if(!order.stageData[stage]){
+    order.stageData[stage] = {
+      workerId: user?.id || "",
+      startAt:null, endAt:null,
+      checks: (stage==="LABEL") ? [] : buildChecksFromItems(order.items),
+      note:"",
+      anomalyConfirmed:false,
+      verifyFull:"",
+      cartonLast4:"",
+      ok: null
+    };
+  }
+  const sd = order.stageData[stage];
+
+  const stagePills = STAGES.map(s=>{
+    const cls = s.key===order.stage ? "active" : (stageIndex(s.key)<stageIndex(order.stage) ? "done" : "");
+    return `<span class="stage-pill ${cls}">${s.icon} ${s.name}</span>`;
+  }).join("");
+
+  const logisticsBig = `
+    <div class="big-mono">
+      <div>
+        <div class="muted tiny">物流单号（明显显示）</div>
+        <div class="mono" style="font-size:22px">${escapeHtml(order.logisticsNo)}</div>
+      </div>
+      <div class="chip">后四位：<span class="mono" style="color:#fff">${escapeHtml(String(order.logisticsNo).slice(-4))}</span></div>
+    </div>
+  `;
+
+  const blockBanner = blocked ? `
+    <div class="banner" style="margin-top:12px">
+      <div>⛔ 订单被阻塞：${escapeHtml(order.gate.reason||"等待管理员清理异常")}</div>
+      <a class="btn ghost" href="#/work">↩️ 返回</a>
+    </div>
+  ` : "";
+
+  const baseInfo = `
+    ${logisticsBig}
+    <div class="row" style="margin-top:12px">
+      <span class="chip">单号：<span class="mono">${escapeHtml(order.orderNo)}</span></span>
+      <span class="chip">物流公司：${escapeHtml(order.carrier||"-")}</span>
+      ${order.status==="DELAY"?`<span class="chip">⏳ 延迟</span>`:""}
+      ${stagePills}
+    </div>
+    ${blockBanner}
+  `;
+
+  // 明细表（仅 PICK/PACK 有）
+  const tableHtml = (stage==="LABEL") ? "" : `
+    <div class="card" style="margin-top:12px">
+      <div class="hd">
+        <h2>🧾 明细确认</h2>
+        <span class="muted tiny">实际数量与需求不一致会触发异常提示</span>
+      </div>
+      <div class="bd" style="overflow:auto">
+        <table>
+          <thead><tr><th>SKU</th><th>名称</th><th>需求</th><th>实际</th><th>缺货</th></tr></thead>
+          <tbody id="tbChecks"></tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  // LABEL 专用字段
+  const labelExtra = (stage==="LABEL") ? `
+    <div class="card" style="margin-top:12px">
+      <div class="hd"><h2>🏷️ 贴单复核</h2><span class="muted tiny">箱单号必须与物流号一致</span></div>
+      <div class="bd">
+        <div class="field">
+          <label>箱单号（扫码/输入）</label>
+          <input id="inpVerifyFull" class="mono" placeholder="应等于物流号" value="${escapeHtml(sd.verifyFull||"")}" ${blocked?"disabled":""}/>
+        </div>
+        <div class="field">
+          <label>箱单后四位（4位数字）</label>
+          <input id="inpCartonLast4" class="mono" maxlength="4" placeholder="例如：1234" value="${escapeHtml(sd.cartonLast4||"")}" ${blocked?"disabled":""}/>
+        </div>
+      </div>
+    </div>
+  ` : "";
+
+  app.innerHTML = `
+    <div class="grid">
+      <div class="card">
+        <div class="hd">
+          <h2>${stageIcon(stage)} ${stageName(stage)} · 作业打卡</h2>
+          <div class="row">
+            <a class="btn ghost" href="#/work">↩️ 返回作业列表</a>
+          </div>
+        </div>
+        <div class="bd">
+          ${baseInfo}
+
+          <div class="split" style="margin-top:12px">
+            <div class="field">
+              <label>作业人员（默认当前登录）</label>
+              <input class="mono" value="${escapeHtml(user?.name||"-")}" disabled />
+              <div class="muted tiny">本原型：作业人员固定为当前登录账号；管理员可在管理端新增账号。</div>
+            </div>
+
+            <div class="field">
+              <label>计时</label>
+              <div class="row">
+                <span class="chip">开始：<span id="tStart" class="mono">${sd.startAt?formatTime(sd.startAt):"-"}</span></span>
+                <span class="chip">结束：<span id="tEnd" class="mono">${sd.endAt?formatTime(sd.endAt):"-"}</span></span>
+                <span class="chip">耗时：<span id="tDur" class="mono">${sd.startAt && sd.endAt ? msToHMS(durationMs(sd.startAt, sd.endAt)) : "-"}</span></span>
+                <span class="chip right">实时：<span id="tLive" class="mono">00:00:00</span></span>
+              </div>
+              <div class="row" style="margin-top:8px">
+                <button class="btn ok" id="btnStart" ${blocked?"disabled":""}>▶️ 开始作业</button>
+                <button class="btn warn" id="btnStop" ${blocked?"disabled":""}>⏹️ 结束作业</button>
+              </div>
+            </div>
+          </div>
+
+          ${tableHtml}
+          ${labelExtra}
+
+          <div class="split" style="margin-top:12px">
+            <div class="field">
+              <label>异常/备注（可选）</label>
+              <textarea id="txtNote" placeholder="例如：缺货、破损、批次不对..." ${blocked?"disabled":""}>${escapeHtml(sd.note||"")}</textarea>
+            </div>
+
+            <div class="field">
+              <label>异常确认（数量不匹配时必须处理）</label>
+              <div id="mismatchBox" class="hint">尚未检测到数量不匹配。</div>
+              <div class="row" style="margin-top:10px">
+                <button class="btn bad" id="btnConfirmAnomaly" ${blocked?"disabled":""}>🚨 确认异常（阻塞流程）</button>
+                <button class="btn ok" id="btnClearLocalMismatch" ${blocked?"disabled":""}>✅ 我已修正数量</button>
+              </div>
+              <div class="muted tiny" style="margin-top:8px">
+                “确认异常”会阻塞订单，管理员清理异常前不允许进入下一环节。
+              </div>
+            </div>
+          </div>
+
+          <div class="row" style="margin-top:12px">
+            <button class="btn primary" id="btnSave" ${blocked?"disabled":""}>💾 保存</button>
+            <button class="btn ok" id="btnSubmit" ${blocked?"disabled":""}>✅ 提交并进入下一环节</button>
+            <span class="muted tiny right">提交成功后自动返回上一页</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="hd"><h2>🧠 提醒面板</h2></div>
+        <div class="bd">
+          <div class="hint">
+            <div>数量不匹配 = 可能异常：</div>
+            <div class="muted">
+              你可以改回正确数量（无异常），或者确认异常让管理员裁决。<br/>
+              一旦阻塞，系统会禁止推进，避免“带病上岗”流到下一环节。
+            </div>
+          </div>
+          ${blocked?`
+            <div class="hint danger-line" style="margin-top:12px">
+              <div><b>当前阻塞中</b></div>
+              <div class="muted">原因：${escapeHtml(order.gate.reason||"-")}</div>
+              <div class="muted">产生环节：${escapeHtml(stageName(order.gate.byStage||"-"))}</div>
+            </div>
+          `:""}
+        </div>
+      </div>
+    </div>
+  `;
+
+  // 渲染明细
+  if(stage!=="LABEL"){
+    const tb = document.getElementById("tbChecks");
+    computeMissing(sd.checks);
+    tb.innerHTML = (sd.checks||[]).map((c,idx)=>`
+      <tr>
+        <td class="mono">${escapeHtml(c.sku)}</td>
+        <td>${escapeHtml(c.name||c.sku)}</td>
+        <td class="mono">${escapeHtml(c.need)}</td>
+        <td><input data-idx="${idx}" class="inpDone" type="number" min="0" step="1" value="${Number(c.done)||0}" ${blocked?"disabled":""}/></td>
+        <td class="mono"><span class="missingCell">${escapeHtml(c.missing||0)}</span></td>
+      </tr>
+    `).join("");
+
+    const recompute = ()=>{
+      const inputs = Array.from(document.querySelectorAll(".inpDone"));
+      inputs.forEach(inp=>{
+        const idx = Number(inp.dataset.idx);
+        const need = Number(sd.checks[idx].need)||0;
+        const done = Math.max(0, Number(inp.value||0));
+        sd.checks[idx].done = done;
+        sd.checks[idx].missing = Math.max(0, need-done);
+        inp.closest("tr").querySelector(".missingCell").textContent = String(sd.checks[idx].missing);
+      });
+      renderMismatchBox(sd);
+    };
+    document.querySelectorAll(".inpDone").forEach(inp=>inp.addEventListener("input", recompute));
+    renderMismatchBox(sd);
+  }else{
+    // LABEL 没有数量比对
+    document.getElementById("mismatchBox").innerHTML = `<div class="ok-line">贴单环节不做数量校验。</div>`;
+  }
+
+  // 计时器
+  const tLive = document.getElementById("tLive");
+  function startLiveTimer(){
+    if(timerHandle) clearInterval(timerHandle);
+    timerHandle = setInterval(()=>{
+      if(!sd.startAt || sd.endAt) { tLive.textContent = "00:00:00"; return; }
+      const ms = Date.now() - new Date(sd.startAt).getTime();
+      tLive.textContent = msToHMS(ms);
+    }, 250);
+  }
+  startLiveTimer();
+
+  // 按钮：开始/结束
+  document.getElementById("btnStart").onclick = ()=>{
+    if(sd.startAt){ toast("已开始，无需重复", "warn"); return; }
+    sd.workerId = user.id;
+    sd.startAt = nowISO();
+    sd.endAt = null;
+    order.history.push({ at: nowISO(), by:user.id, action:`START_${stage}`, note:"开始作业" });
+    saveStore(store);
+    document.getElementById("tStart").textContent = formatTime(sd.startAt);
+    document.getElementById("tEnd").textContent = "-";
+    document.getElementById("tDur").textContent = "-";
+    toast("开始计时", "ok");
+  };
+
+  document.getElementById("btnStop").onclick = ()=>{
+    if(!sd.startAt){ toast("请先开始作业", "warn"); return; }
+    if(sd.endAt){ toast("已结束，无需重复", "warn"); return; }
+    sd.workerId = user.id;
+    sd.endAt = nowISO();
+    order.history.push({ at: nowISO(), by:user.id, action:`STOP_${stage}`, note:"结束作业" });
+    saveStore(store);
+    document.getElementById("tEnd").textContent = formatTime(sd.endAt);
+    document.getElementById("tDur").textContent = msToHMS(durationMs(sd.startAt, sd.endAt));
+    toast("结束计时", "ok");
+  };
+
+  // 异常确认按钮
+  document.getElementById("btnConfirmAnomaly").onclick = ()=>{
+    // 只有 PICK/PACK 在数量不匹配时才允许确认异常
+    if(stage==="LABEL"){ toast("贴单环节无需确认数量异常", "warn"); return; }
+    computeMissing(sd.checks);
+    const mismatch = hasMismatch(sd.checks);
+    if(!mismatch){
+      toast("当前没有数量不匹配，无需确认异常", "warn");
+      return;
+    }
+
+    sd.anomalyConfirmed = true;
+    sd.note = document.getElementById("txtNote").value || sd.note || "";
+
+    // ✅ 阻塞闸门
+    order.gate.blocked = true;
+    order.gate.byStage = stage;
+    order.gate.byUserId = user.id;
+    order.gate.at = nowISO();
+    order.gate.reason = `数量不匹配，作业人员已确认异常（${stageName(stage)}）`;
+
+    pushNotify(store, "GATE_BLOCK", order.id,
+      `⛔ 异常阻塞：${order.orderNo}`,
+      `环节=${stageName(stage)}，人员=${user.name}。需要管理员清理异常后才能继续。`
+    );
+
+    order.history.push({ at: nowISO(), by:user.id, action:`CONFIRM_ANOMALY_${stage}`, note: order.gate.reason });
+    saveStore(store);
+    toast("已确认异常：订单已阻塞，等待管理员处理", "bad");
+    route();
+  };
+
+  document.getElementById("btnClearLocalMismatch").onclick = ()=>{
+    // 本地“我已修正数量”：只负责把 anomalyConfirmed 置回 false（不解除 gate）
+    // gate 只能管理员处理（符合你的要求）
+    if(stage==="LABEL"){ toast("贴单环节无需此操作", "warn"); return; }
+    sd.anomalyConfirmed = false;
+    saveStore(store);
+    toast("已标记：我已修正数量（如仍不匹配会继续提示）", "ok");
+    renderMismatchBox(sd);
+  };
+
+  // 保存
+  document.getElementById("btnSave").onclick = ()=>{
+    sd.note = document.getElementById("txtNote").value || "";
+    if(stage==="LABEL"){
+      sd.verifyFull = (document.getElementById("inpVerifyFull").value||"").trim();
+      sd.cartonLast4 = (document.getElementById("inpCartonLast4").value||"").trim();
+    }else{
+      computeMissing(sd.checks);
+    }
+
+    // 若 mismatch 且未确认异常：提示但允许保存
+    if(stage!=="LABEL"){
+      const mismatch = hasMismatch(sd.checks);
+      if(mismatch && !sd.anomalyConfirmed){
+        toast("检测到数量不匹配：请修正或点击“确认异常”", "warn");
+      }
+    }
+
+    order.history.push({ at: nowISO(), by:user.id, action:`SAVE_${stage}`, note:"保存环节数据" });
+    saveStore(store);
+    toast("已保存", "ok");
+  };
+
+  // 提交并进入下一环节（带闸门）
+  document.getElementById("btnSubmit").onclick = ()=>{
+    // 1) gate blocked 则禁止
+    if(order.gate?.blocked){
+      toast("订单被异常阻塞：请等待管理员清理异常", "bad");
+      return;
+    }
+
+    // 2) 必须开始计时（你上个版本的规则延续）
+    if(!sd.startAt){
+      toast("请先点击“开始作业”以记录时间", "warn");
+      return;
+    }
+
+    // 3) PICK/PACK：若 mismatch 且未确认异常 → 阻止提交（需要先处理）
+    if(stage!=="LABEL"){
+      computeMissing(sd.checks);
+      const mismatch = hasMismatch(sd.checks);
+      if(mismatch && !sd.anomalyConfirmed){
+        toast("数量不匹配：请修正或点击“确认异常”后再提交", "bad");
+        renderMismatchBox(sd, true);
+        return;
+      }
+      // 若确认异常但 gate 没开？（理论上确认异常会开 gate）再保险
+      if(mismatch && sd.anomalyConfirmed){
+        toast("你已确认异常，订单将阻塞等待管理员处理", "warn");
+        // 确认异常按钮会处理 gate，这里不重复
+        return;
+      }
+    }
+
+    // 4) LABEL：强校验箱单号一致
+    if(stage==="LABEL"){
+      const verifyFull = (document.getElementById("inpVerifyFull").value||"").trim();
+      const cartonLast4 = (document.getElementById("inpCartonLast4").value||"").trim();
+      sd.verifyFull = verifyFull;
+      sd.cartonLast4 = cartonLast4;
+
+      if(!verifyFull){ toast("请扫码/输入箱单号", "warn"); return; }
+      if(String(verifyFull)!==String(order.logisticsNo)){
+        sd.ok = false;
+        // LABEL 不开 gate（也可以开，这里按你原来的：通报并阻止）
+        pushNotify(store, "MISMATCH", order.id, `贴单不一致：${order.orderNo}`,
+          `箱单号=${verifyFull}，物流号=${order.logisticsNo}`
+        );
+        order.history.push({ at: nowISO(), by:user.id, action:"LABEL_MISMATCH", note:`箱单号=${verifyFull}` });
+        saveStore(store);
+        toast("箱单号与物流号不一致，已通报管理员，禁止完成", "bad");
+        return;
+      }
+      if(!/^\d{4}$/.test(cartonLast4)){ toast("请填写箱单后四位（4位数字）", "warn"); return; }
+      sd.ok = true;
+    }
+
+    // 5) 推进
+    const next = nextStageKey(stage);
+    if(!next){ toast("无法推进：未知下一环节", "warn"); return; }
+
+    order.history.push({ at: nowISO(), by:user.id, action:`SUBMIT_${stage}`, note:`提交并进入 ${next}` });
+    order.stage = next;
+
+    if(next==="WAIT"){
+      order.lock = true;
+      pushNotify(store, "DONE", order.id, `已完成并等待运输：${order.orderNo}`, "贴单复核通过，已锁定。");
+    }
+
+    saveStore(store);
+    toast(`已提交，进入：${stageName(next)}`, "ok");
+
+    // ✅ 你要求：完成环节后自动回上一页（作业列表）
+    location.hash = "#/work";
+  };
+
+  // 离开页面清理计时器
+  window.addEventListener("hashchange", ()=>{
+    if(timerHandle){ clearInterval(timerHandle); timerHandle=null; }
+  }, { once:true });
+}
+
+function renderMismatchBox(sd, forceRed=false){
+  const box = document.getElementById("mismatchBox");
+  if(!box) return;
+  const mismatch = hasMismatch(sd.checks);
+  if(!mismatch){
+    box.innerHTML = `<div class="ok-line">✅ 实际数量与需求一致（无异常）。</div>`;
+    return;
+  }
+  const diff = (sd.checks||[]).filter(c => Number(c.done)!==Number(c.need))
+    .map(c => `${c.sku} 需${c.need} 实${c.done}`).join("； ");
+  box.innerHTML = `
+    <div class="danger-line">
+      <b>⚠️ 检测到数量不匹配</b><br/>
+      <span class="muted">${escapeHtml(diff)}</span><br/>
+      <span class="muted">请选择：修正数量，或点击“确认异常”（会阻塞并通知管理员）。</span>
+    </div>
+  `;
+  if(forceRed) toast("数量不匹配：需要处理异常", "bad");
+}
+
+/** ========== 页面：管理者（仅 ADMIN 可进入） ========== */
+function renderAdmin(store, params){
+  const app = document.getElementById("app");
+  const user = currentUser(store);
+
+  const focusOrderId = params.get("order");
+  const focusOrder = focusOrderId ? store.orders.find(o=>o.id===focusOrderId) : null;
+
+  const todayOrders = getTodayOrders(store);
+  const activeOrders = todayOrders.filter(o=>o.status!=="CANCEL");
+
+  const blockedOrders = activeOrders.filter(o=>o.gate?.blocked);
+  const unread = store.notifications.filter(n=>n.day===todayKey() && !n.read);
+
+  const kpi = [
+    { t:"今日订单", v: activeOrders.length },
+    { t:"阻塞单", v: blockedOrders.length },
+    { t:"未读通知", v: unread.length },
+    { t:"已锁定(待运)", v: activeOrders.filter(o=>o.stage==="WAIT").length },
+  ];
+
+  const ordersRows = activeOrders
+    .slice()
+    .sort((a,b)=> (Number(!!b.gate?.blocked)-Number(!!a.gate?.blocked)) || (stageIndex(a.stage)-stageIndex(b.stage)))
+    .map(o=>{
+      const blocked = !!o.gate?.blocked;
+      const tagCls = o.stage==="WAIT" ? "ok" : blocked ? "bad" : (o.stage==="LABEL" ? "warn" : "info");
+      const blockChip = blocked ? `<span class="chip">⛔ 阻塞</span>` : "";
+      return `
+        <tr>
+          <td class="mono">${escapeHtml(o.logisticsNo)}</td>
+          <td class="mono">${escapeHtml(o.orderNo)}</td>
+          <td>${escapeHtml(o.carrier||"-")}</td>
+          <td>
+            <span class="tag ${tagCls}">${stageIcon(o.stage)} ${stageName(o.stage)}</span>
+            ${blockChip}
+            ${o.lock?`<span class="chip">🔒 锁定</span>`:""}
+            ${o.status==="DELAY"?`<span class="chip">⏳ 延迟</span>`:""}
+          </td>
+          <td class="nowrap">
+            <a class="pillbtn" href="#/admin?order=${encodeURIComponent(o.id)}">详情</a>
+            <a class="pillbtn" href="#/work?order=${encodeURIComponent(o.id)}">查看作业</a>
+          </td>
+        </tr>
+      `;
+    }).join("");
+
+  const ntfHtml = store.notifications.filter(n=>n.day===todayKey()).map(n=>{
+    const cls = n.kind==="GATE_BLOCK" ? "bad" : n.kind==="MISMATCH" ? "warn" : "ok";
+    const order = store.orders.find(o=>o.id===n.orderId);
+    return `
+      <tr>
+        <td class="mono nowrap">${formatTime(n.at)}</td>
+        <td><span class="tag ${cls}">${escapeHtml(n.kind)}</span></td>
+        <td>
+          <div><b>${escapeHtml(n.title)}</b></div>
+          <div class="muted tiny">${escapeHtml(n.detail||"")}</div>
+        </td>
+        <td class="nowrap">
+          ${order?`<a class="pillbtn" href="#/admin?order=${encodeURIComponent(order.id)}">订单</a>`:""}
+          <button class="pillbtn" data-read="${n.id}">${n.read?"已读":"标记已读"}</button>
+        </td>
+      </tr>
+    `;
+  }).join("");
+
+  app.innerHTML = `
+    <div class="grid">
+      <div class="card">
+        <div class="hd">
+          <h2>🧑‍💼 管理者控制台（${todayKey()}）</h2>
+          <span class="muted tiny">只允许 ADMIN 访问 · 当前：${escapeHtml(user.name)}</span>
+        </div>
+        <div class="bd">
+          <div class="kpi">
+            ${kpi.map(x=>`
+              <div class="box">
+                <div class="t">${escapeHtml(x.t)}</div>
+                <div class="v">${escapeHtml(x.v)}</div>
+              </div>
+            `).join("")}
+          </div>
+
+          <div class="row" style="margin-top:12px">
+            <button class="btn warn" id="btnSeed10Admin">🧪 生成 10 条演示订单</button>
+            <button class="btn bad" id="btnWipeOrders">🧹 清空今日订单</button>
+          </div>
+
+          ${blockedOrders.length?`
+            <div class="banner" style="margin-top:12px">
+              <div>⛔ 有 ${blockedOrders.length} 单被阻塞：需要你清理异常后才能继续流程。</div>
+              <span class="chip">提示：点右侧“详情”处理</span>
+            </div>
+          `:`
+            <div class="banner ok" style="margin-top:12px">
+              <div>✅ 当前无阻塞单（流程顺滑得像奶油）</div>
+              <span class="chip">继续保持</span>
+            </div>
+          `}
+
+          <div class="card" style="margin-top:12px">
+            <div class="hd"><h2>📌 今日订单进展</h2><span class="muted tiny">阻塞单优先置顶</span></div>
+            <div class="bd" style="overflow:auto">
+              <table>
+                <thead><tr><th>物流号</th><th>单号</th><th>物流公司</th><th>状态</th><th>操作</th></tr></thead>
+                <tbody>${ordersRows || `<tr><td colspan="5" class="muted">暂无订单</td></tr>`}</tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:12px">
+            <div class="hd"><h2>🔔 通知</h2><span class="muted tiny">未读：${unread.length}</span></div>
+            <div class="bd" style="overflow:auto">
+              <table>
+                <thead><tr><th>时间</th><th>类型</th><th>内容</th><th>处理</th></tr></thead>
+                <tbody>${ntfHtml || `<tr><td colspan="4" class="muted">暂无</td></tr>`}</tbody>
+              </table>
+              <div class="row" style="margin-top:10px">
+                <button class="btn" id="btnReadAll">一键标记今日已读</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:12px">
+            <div class="hd"><h2>👥 新增作业人员账号</h2><span class="muted tiny">管理员可创建普通账号/密码</span></div>
+            <div class="bd">
+              <div class="split">
+                <div class="field">
+                  <label>姓名</label>
+                  <input id="newName" placeholder="例如：小C"/>
+                </div>
+                <div class="field">
+                  <label>用户名</label>
+                  <input id="newUsername" placeholder="例如：c"/>
+                </div>
+              </div>
+              <div class="split">
+                <div class="field">
+                  <label>密码</label>
+                  <input id="newPassword" placeholder="例如：c123"/>
+                </div>
+                <div class="field">
+                  <label>角色</label>
+                  <select id="newRole">
+                    <option value="WORKER" selected>WORKER（普通作业人员）</option>
+                    <option value="ADMIN">ADMIN（管理员）</option>
+                  </select>
+                </div>
+              </div>
+              <div class="row">
+                <button class="btn primary" id="btnAddUser">➕ 新增账号</button>
+              </div>
+
+              <div class="hint" style="margin-top:10px">
+                <div>安全提醒（上线版）：</div>
+                <div class="muted">密码别明文存 localStorage。本原型为了演示流程，先“简单粗暴”。</div>
+              </div>
+
+              <div style="margin-top:12px; overflow:auto">
+                <table>
+                  <thead><tr><th>用户名</th><th>姓名</th><th>角色</th><th>创建时间</th></tr></thead>
+                  <tbody>
+                    ${store.users.map(u=>`
+                      <tr>
+                        <td class="mono">${escapeHtml(u.username)}</td>
+                        <td>${escapeHtml(u.name)}</td>
+                        <td><span class="tag ${u.role==="ADMIN"?"warn":"info"}">${escapeHtml(u.role)}</span></td>
+                        <td class="mono">${escapeHtml(u.createdAt?u.createdAt.slice(0,19).replace("T"," "):"-")}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="hd">
+          <h2>🧾 订单详情 / 清理异常</h2>
+          <span class="muted tiny">选择左侧订单“详情”</span>
+        </div>
+        <div class="bd" id="adminDetail">
+          ${focusOrder ? renderAdminOrderDetailHtml(store, focusOrder) : `
+            <div class="hint">
+              选择一张订单查看详情。<br/>
+              <span class="muted">如订单阻塞，可在此“清理异常”并选择推进策略。</span>
+            </div>
+          `}
+        </div>
+      </div>
+    </div>
+  `;
+
+  // 事件：生成/清空
+  document.getElementById("btnSeed10Admin").onclick = ()=>{
+    seedDemo10(store);
+    saveStore(store);
+    toast("已生成 10 条演示订单（今日）", "ok");
+    route();
+  };
+  document.getElementById("btnWipeOrders").onclick = ()=>{
+    store.orders = store.orders.filter(o=>!orderIsToday(o));
+    store.notifications = store.notifications.filter(n=>n.day!==todayKey());
+    saveStore(store);
+    toast("已清空今日订单与通知", "warn");
+    route();
+  };
+
+  // 通知已读
+  app.querySelectorAll("[data-read]").forEach(btn=>{
+    btn.onclick = ()=>{
+      const id = btn.getAttribute("data-read");
+      const n = store.notifications.find(x=>x.id===id);
+      if(!n) return;
+      n.read = true;
+      saveStore(store);
+      toast("已标记为已读", "ok");
+      route();
+    };
+  });
+  document.getElementById("btnReadAll").onclick = ()=>{
+    store.notifications.forEach(n=>{ if(n.day===todayKey()) n.read=true; });
+    saveStore(store);
+    toast("今日通知已全部标记已读", "ok");
+    route();
+  };
+
+  // 新增用户
+  document.getElementById("btnAddUser").onclick = ()=>{
+    const name = (document.getElementById("newName").value||"").trim();
+    const username = (document.getElementById("newUsername").value||"").trim();
+    const password = (document.getElementById("newPassword").value||"").trim();
+    const role = document.getElementById("newRole").value;
+
+    if(!name || !username || !password){
+      toast("请填写姓名/用户名/密码", "warn"); return;
+    }
+    if(store.users.some(u=>u.username===username)){
+      toast("用户名已存在，请换一个", "bad"); return;
+    }
+    store.users.push({
+      id: uid("u"),
+      username, password, name,
+      role: role==="ADMIN"?"ADMIN":"WORKER",
+      createdAt: nowISO()
+    });
+    saveStore(store);
+    toast("新增账号成功", "ok");
+    route();
+  };
+
+  // 详情页动作绑定
+  bindAdminDetailActions(store, focusOrder);
+}
+
+function renderAdminOrderDetailHtml(store, o){
+  o.gate = o.gate || { blocked:false, reason:"", at:null, byStage:null, byUserId:null, pendingAction:null };
+  const pick = o.stageData?.PICK;
+  const pack = o.stageData?.PACK;
+  const label= o.stageData?.LABEL;
+
+  const userName = (id)=>{
+    const u = store.users.find(x=>x.id===id);
+    return u?u.name:"-";
+  };
+  const stageLine = (key, sd)=>{
+    if(!sd) return `<div class="hint">${stageIcon(key)} ${stageName(key)}：暂无记录</div>`;
+    const dur = sd.startAt && sd.endAt ? msToHMS(durationMs(sd.startAt, sd.endAt)) : "-";
+    const mismatch = key!=="LABEL" ? (sd.checks ? hasMismatch(sd.checks) : false) : false;
+    const anomaly = mismatch || (sd.note||"").trim().length>0 || (key==="LABEL" && sd.ok===false);
+    const badge = anomaly ? "bad" : "ok";
+    const diff = mismatch ? (sd.checks||[]).filter(c=>Number(c.done)!==Number(c.need))
+      .map(c=>`${c.sku} 需${c.need} 实${c.done}`).join("； ") : "";
+    return `
+      <div class="hint ${anomaly?"danger-line":"ok-line"}">
+        <div class="row">
+          <span class="tag ${badge}">${stageIcon(key)} ${stageName(key)}</span>
+          <span class="chip">人员：${escapeHtml(userName(sd.workerId))}</span>
+          <span class="chip">开始：<span class="mono">${formatTime(sd.startAt)}</span></span>
+          <span class="chip">结束：<span class="mono">${formatTime(sd.endAt)}</span></span>
+          <span class="chip">耗时：<span class="mono">${dur}</span></span>
+          ${mismatch?`<span class="chip">⚠️ 数量不匹配</span>`:""}
+          ${sd.anomalyConfirmed?`<span class="chip">🚨 已确认异常</span>`:""}
+        </div>
+        ${diff?`<div class="muted tiny" style="margin-top:6px">差异：${escapeHtml(diff)}</div>`:""}
+        ${sd.note?`<div class="muted tiny" style="margin-top:6px">备注：${escapeHtml(sd.note)}</div>`:""}
+        ${key==="LABEL"?`<div class="muted tiny" style="margin-top:6px">箱单号：<span class="mono">${escapeHtml(sd.verifyFull||"-")}</span> · 箱单后四：<span class="mono">${escapeHtml(sd.cartonLast4||"-")}</span> · 复核：${sd.ok===true?"✅通过":sd.ok===false?"❌不通过":"-"}</div>`:""}
+      </div>
+    `;
+  };
+
+  const gateBox = o.gate.blocked ? `
+    <div class="banner" style="margin-top:12px">
+      <div>
+        ⛔ <b>异常阻塞中</b><br/>
+        <span class="muted">原因：${escapeHtml(o.gate.reason||"-")}</span><br/>
+        <span class="muted">产生环节：${escapeHtml(stageName(o.gate.byStage||"-"))} · 人员：${escapeHtml(userName(o.gate.byUserId))}</span>
+      </div>
+    </div>
+  ` : `
+    <div class="banner ok" style="margin-top:12px">
+      <div>✅ 无阻塞（可正常推进）</div>
+      <div class="chip">当前环节：${stageIcon(o.stage)} ${stageName(o.stage)}</div>
+    </div>
+  `;
+
+  return `
+    <div class="big-mono">
+      <div>
+        <div class="muted tiny">物流号</div>
+        <div class="mono" style="font-size:20px">${escapeHtml(o.logisticsNo)}</div>
+      </div>
+      <div class="chip">单号：<span class="mono">${escapeHtml(o.orderNo)}</span></div>
+    </div>
+
+    <div class="row" style="margin-top:12px">
+      <span class="chip">物流公司：${escapeHtml(o.carrier||"-")}</span>
+      <span class="tag ${o.stage==="WAIT"?"ok":o.gate.blocked?"bad":o.stage==="LABEL"?"warn":"info"}">${stageIcon(o.stage)} ${stageName(o.stage)}</span>
+      ${o.lock?`<span class="chip">🔒 锁定</span>`:""}
+      ${o.status==="DELAY"?`<span class="chip">⏳ 延迟</span>`:""}
+      ${o.status==="CANCEL"?`<span class="chip">🛑 取消</span>`:""}
+    </div>
+
+    ${gateBox}
+
+    <div style="margin-top:12px">
+      ${stageLine("PICK", pick)}
+      <div style="height:8px"></div>
+      ${stageLine("PACK", pack)}
+      <div style="height:8px"></div>
+      ${stageLine("LABEL", label)}
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <div class="hd"><h2>🧹 清理异常（管理员）</h2><span class="muted tiny">清理后才允许推进</span></div>
+      <div class="bd">
+        <div class="field">
+          <label>处理说明</label>
+          <textarea id="gateNote" placeholder="例如：确认缺货属实，允许推进；或退回上一步重拣..."></textarea>
+        </div>
+
+        <div class="row" style="flex-wrap:wrap">
+          <button class="btn ok" data-gate="clear_next">✅ 清理异常并继续下一步骤</button>
+          <button class="btn warn" data-gate="clear_back">↩️ 清理异常并回到上个步骤</button>
+          <button class="btn bad" data-gate="cancel">🛑 取消出库</button>
+          <button class="btn" data-gate="unlock">🔓 解除锁定</button>
+        </div>
+
+        <div class="hint" style="margin-top:10px">
+          <div>规则：</div>
+          <div class="muted">
+            - 若订单被阻塞（gate.blocked=true），作业人员无法推进下一环节。<br/>
+            - 你点击“清理异常”后，系统会解锁 gate，并按你选择：推进/回退。<br/>
+            - 上线版建议：记录裁决人/裁决原因/截图附件/二次复核人。
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <div class="hd"><h2>🧾 历史审计</h2></div>
+      <div class="bd" style="overflow:auto">
+        <table>
+          <thead><tr><th>时间</th><th>操作</th><th>执行者</th><th>备注</th></tr></thead>
+          <tbody>
+            ${(o.history||[]).slice().reverse().map(h=>`
+              <tr>
+                <td class="mono nowrap">${formatTime(h.at)}</td>
+                <td class="mono">${escapeHtml(h.action)}</td>
+                <td>${escapeHtml(h.by||"-")}</td>
+                <td class="muted tiny">${escapeHtml(h.note||"")}</td>
+              </tr>
+            `).join("") || `<tr><td colspan="4" class="muted">暂无</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function bindAdminDetailActions(store, focusOrder){
+  if(!focusOrder) return;
+  const container = document.getElementById("adminDetail");
+  container.querySelectorAll("[data-gate]").forEach(btn=>{
+    btn.onclick = ()=>{
+      const act = btn.getAttribute("data-gate");
+      const note = (document.getElementById("gateNote").value||"").trim();
+
+      // cancel / unlock 属于通用操作
+      if(act==="cancel"){
+        focusOrder.status = "CANCEL";
+        focusOrder.history.push({ at: nowISO(), by:"u_admin", action:"ADMIN_CANCEL", note: note||"取消出库" });
+        pushNotify(store, "ADMIN", focusOrder.id, `已取消出库：${focusOrder.orderNo}`, note||"");
+        saveStore(store);
+        toast("已取消出库", "bad");
+        route();
+        return;
+      }
+      if(act==="unlock"){
+        focusOrder.lock = false;
+        focusOrder.history.push({ at: nowISO(), by:"u_admin", action:"ADMIN_UNLOCK", note: note||"解除锁定" });
+        saveStore(store);
+        toast("已解除锁定", "ok");
+        route();
+        return;
+      }
+
+      // 清理异常（核心）
+      if(!focusOrder.gate) focusOrder.gate = { blocked:false };
+      if(!focusOrder.gate.blocked){
+        toast("此订单目前没有被阻塞，无需清理异常", "warn");
+        return;
+      }
+
+      // 先清理 gate
+      const oldStage = focusOrder.stage;
+      focusOrder.gate.blocked = false;
+      focusOrder.gate.pendingAction = act;
+      const who = currentUser(store);
+      focusOrder.history.push({ at: nowISO(), by: who?.id || "u_admin", action:"ADMIN_CLEAR_GATE", note: note||"清理异常" });
+
+      // 选择动作：继续下一步 / 回到上一步
+      if(act==="clear_next"){
+        const next = nextStageKey(focusOrder.stage);
+        if(!next){
+          toast("无法继续：已在末端？", "warn");
+        }else{
+          focusOrder.stage = next;
+          focusOrder.history.push({ at: nowISO(), by: who?.id || "u_admin", action:"ADMIN_FORCE_NEXT", note:`从 ${oldStage} → ${next}。${note||""}` });
+          pushNotify(store, "ADMIN", focusOrder.id, `✅ 清理异常并推进：${focusOrder.orderNo}`, `推进到：${stageName(next)}。`);
+        }
+      }
+
+      if(act==="clear_back"){
+        const idx = stageIndex(focusOrder.stage);
+        const prev = idx>0 ? STAGES[idx-1].key : null;
+        if(!prev){
+          toast("无法回退：已在第一环节", "warn");
+        }else{
+          focusOrder.stage = prev;
+          // 回退时建议也解除本环节的 anomalyConfirmed（让作业人员重新做）
+          const sd = focusOrder.stageData?.[focusOrder.gate.byStage || oldStage];
+          if(sd) sd.anomalyConfirmed = false;
+          focusOrder.history.push({ at: nowISO(), by: who?.id || "u_admin", action:"ADMIN_FORCE_BACK", note:`从 ${oldStage} → ${prev}。${note||""}` });
+          pushNotify(store, "ADMIN", focusOrder.id, `↩️ 清理异常并回退：${focusOrder.orderNo}`, `回退到：${stageName(prev)}。`);
+        }
+      }
+
+      saveStore(store);
+      toast("已清理异常并执行选择的流程动作", "ok");
+      route();
+    };
+  });
+}
+
+/** ========== 演示数据：10条 ========== */
+function seedDemo10(store){
+  const day = todayKey();
+  if(store.orders.some(o=>o.day===day)) return;
+
+  const carriers = ["顺丰","中通","韵达","圆通","京东物流"];
+  const skus = [
+    ["SKU001","充电线"],["SKU009","耳机"],["SKU777","鼠标"],["SKU888","键盘"],["SKU100","手机壳"],
+    ["SKU200","钢化膜"],["SKU300","数据线"],["SKU400","支架"],["SKU500","电源适配器"],["SKU600","收纳包"],
+  ];
+
+  for(let i=1;i<=10;i++){
+    const logisticsNo = `NO${day.replaceAll("-","")}${String(1000+i)}`;
+    const orderNo = `SO${String(10000+i)}`;
+    const carrier = carriers[i % carriers.length];
+    const itemCount = 2 + (i % 2); // 2~3个SKU
+    const items = [];
+    for(let j=0;j<itemCount;j++){
+      const [sku,name] = skus[(i+j) % skus.length];
+      const qty = 1 + ((i+j) % 3);
+      items.push({sku, name, qty});
+    }
+
+    store.orders.push({
+      id: uid("ord"),
+      day,
+      logisticsNo, orderNo, carrier,
+      items,
+      status:"ACTIVE",
+      stage:"PICK",
+      lock:false,
+      gate:{ blocked:false, reason:"", at:null, byStage:null, byUserId:null, pendingAction:null },
+      stageData:{},
+      history:[{ at: nowISO(), by:"u_admin", action:"SEED10", note:"生成10条演示订单" }]
+    });
+  }
+
+  // 造一条“已阻塞”样例，方便你演示管理员清理
+  const o = store.orders[2];
+  if(o){
+    o.stage = "PICK";
+    o.stageData.PICK = {
+      workerId:"u_w1",
+      startAt: new Date(Date.now()-20*60000).toISOString(),
+      endAt: new Date(Date.now()-15*60000).toISOString(),
+      checks: buildChecksFromItems(o.items),
+      note:"演示：数量不匹配并确认异常",
+      anomalyConfirmed:true
+    };
+    // 把第一个SKU改成不匹配
+    o.stageData.PICK.checks[0].done = Math.max(0, o.stageData.PICK.checks[0].need - 1);
+    computeMissing(o.stageData.PICK.checks);
+    o.gate.blocked = true;
+    o.gate.byStage = "PICK";
+    o.gate.byUserId = "u_w1";
+    o.gate.at = nowISO();
+    o.gate.reason = "数量不匹配，作业人员已确认异常（拣货）";
+    pushNotify(store, "GATE_BLOCK", o.id, `⛔ 异常阻塞：${o.orderNo}`, "演示数据：请管理员在管理端清理异常。");
+  }
+}
+
+/** ========== 启动 ========== */
+route();
+</script>
+</body>
+</html>
